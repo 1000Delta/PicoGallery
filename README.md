@@ -69,7 +69,9 @@ pwsh -NoProfile -File ./build.ps1 -Test -Package
 
 [发布工作流](.github/workflows/release.yml) 只在推送版本标签时运行。它校验标签与 `VERSION` 一致，查找本仓库 `main` 上同一提交成功的构建，下载并验证产物后原样发布。PR 构建不能用于发布。缺少产物、版本不符或校验失败都会停止发布，不会重新编译。
 
-将新版 `VERSION` 和代码一起提交到 `main`。确认工作区干净且 HEAD 对应目标提交，然后执行以下命令。若构建产物过期，可在 `main` 仍指向该提交时手动运行构建，再重试发布。
+将新版 `VERSION`、代码和 [版本说明](releases/) 一起提交到 `main`。例如 `VERSION` 为 `0.1.2` 时，说明文件为 `releases/v0.1.2.md`。用列表说明用户能看到的变化、修复和升级注意事项。发布工作流会追加下载说明、原始构建链接和 SHA-256。文件缺失或没有更新条目时会停止发布。
+
+确认工作区干净且 HEAD 对应目标提交，然后执行以下命令。若构建产物过期，可在 `main` 仍指向该提交时手动运行构建，再重试发布。
 
 ```powershell
 $sha = git rev-parse HEAD
