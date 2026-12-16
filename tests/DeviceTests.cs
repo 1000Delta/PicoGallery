@@ -27,7 +27,31 @@ class DeviceTests {
     }
     static string file;
     static Devices New(){return new Devices(file,Adb,(ip,code)=>{paired=code=="123456";});}
-    static void Main(){
+    static void CheckImageCopy(){
+        using(var sample=new System.Drawing.Bitmap(128,72))
+        using(var stream=new MemoryStream()){
+            sample.SetPixel(9,13,System.Drawing.Color.Red);
+            sample.Save(stream,System.Drawing.Imaging.ImageFormat.Png);
+            var bytes=stream.ToArray();
+            bool wrote=false;
+            ImageCopy.Publish(bytes,()=>false,data=>wrote=true);
+            Check(!wrote,"device changed before clipboard write");
+            ImageCopy.Publish(bytes,()=>true,data=>{
+                var image=(System.Drawing.Bitmap)data.GetImage();
+                Check(image.Size==sample.Size&&image.GetPixel(9,13).R==255,"full resolution bitmap");
+                using(var decoded=System.Drawing.Image.FromStream((Stream)data.GetData("PNG"))){
+                    Check(decoded.Size==sample.Size,"PNG clipboard format");
+                }
+                wrote=true;
+            });
+            Check(wrote,"clipboard callback");
+            stream.SetLength(0);
+            sample.Save(stream,System.Drawing.Imaging.ImageFormat.Jpeg);
+            Check(ImageCopy.Publish(stream.ToArray(),()=>true,data=>Check(data.ContainsImage(),"JPEG decode")),"JPEG clipboard");
+        }
+    }
+    [STAThread] static void Main(){
+        CheckImageCopy();
         file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".json");
         try{
             var m=New();

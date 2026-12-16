@@ -1,0 +1,64 @@
+name: Publish existing build
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
+      - name: Resolve successful main build for the tagged commit
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r' < VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "v$version" ]] || {
+            echo "::error::Tag must match VERSION"; exit 1;
+          }
+          sha=$(git rev-parse HEAD)
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?branch=main&head_sha=$sha&status=success&per_page=100")
+          run=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$sha" '
+            [.workflow_runs[] | select(
+              .head_repository.full_name == $repo and .head_sha == $sha and
+              .head_branch == "main" and .conclusion == "success" and
+              (.event == "push" or .event == "workflow_dispatch")
+            )] | max_by(.id) | .id // empty' <<< "$runs")
+          [[ "$run" =~ ^[0-9]+$ ]] || {
+            echo "::error::No successful main build for $sha. Build this commit first."; exit 1;
+          }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Reusing https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          name: PicoGallery-win-x64
+          path: package
+      - name: Verify checksum and publish unchanged files
+        working-directory: package
+        env:
+          BUILD_RUN: ${{ steps.source.outputs.run }}
+        run: |
+          set -euo pipefail
+          hash=$(sha256sum PicoGallery.exe | cut -d' ' -f1)
+          [[ "$(tr -d '\r' < PicoGallery.exe.sha256)" == "$hash  PicoGallery.exe" ]]
+          gh release create "$GITHUB_REF_NAME" PicoGallery.exe PicoGallery.exe.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "PicoGallery $GITHUB_REF_NAME" \
+            --notes "Windows x64 · 下载 PicoGallery.exe 即可运行。依赖与连接方法见 [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)。
+
+          [原始构建](https://github.com/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN) · SHA-256: $hash"

@@ -54,6 +54,21 @@ class Gallery : Form {
         if(e.Source!=url)return;
         string msg;
         try{msg=e.TryGetWebMessageAsString();}catch(Exception){return;}
+        if(msg.StartsWith("copy|")&&probe==null){
+            var parts=msg.Split('|');
+            if(parts.Length!=3||!IsScreenshot(parts[1]))return;
+            var link=manager.Active;
+            bool copied=false;
+            try{
+                if(link!=null&&link.serial==parts[2]){
+                    copied=await ImageCopy.Copy(url+link.serial+"/"+parts[1],
+                        ()=>!view.IsDisposed&&core.Source==url&&manager.Active==link);
+                }
+            }catch(Exception){copied=false;}
+            if(!view.IsDisposed&&core.Source==url)
+                core.PostWebMessageAsString((copied?"copied|":"copyFailed|")+parts[1]+"|"+parts[2]);
+            return;
+        }
         if(!msg.StartsWith("devices|")){HandleDelete(core,e,url);return;}
         if(probe!=null&&msg!="devices|{\"action\":\"scan\"}")return;
         await queue.WaitAsync();

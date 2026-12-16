@@ -16,6 +16,14 @@ a[download]::before{content:"⤓";font:18px/1 "Segoe UI Symbol",sans-serif}
 article div span{margin-left:auto}
 .remove{background:#382529;color:#ffaaa8;padding:8px 12px;font:14px "Microsoft YaHei",sans-serif}
 .remove:hover{background:#713338}.remove:disabled{opacity:.45;cursor:wait}
+figure button.action{position:absolute;right:6px;display:grid;place-items:center;width:40px;height:40px;padding:0;background:transparent;color:white;border-radius:10px}
+.action svg,#copy svg{width:21px;height:21px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.action svg{filter:drop-shadow(0 1px 2px #000) drop-shadow(0 0 1px #000)}
+figure button.remove{top:6px}figure button.copy{bottom:6px}
+figure .action:hover,figure .action:focus-visible{background:#10131799;color:#9cf0cf}
+figure .remove:hover,figure .remove:focus-visible{color:#ffaaa8}
+#copy:not([hidden]){display:inline-flex;align-items:center;gap:6px}
+.copy:disabled{opacity:.55;cursor:progress}
 article div{flex-wrap:wrap}footer{flex-wrap:wrap}
 #toast{position:fixed;inset:auto 0 26px;margin:auto;border:1px solid #495460;border-radius:12px;background:#222b35;color:white;padding:12px 20px;max-width:88vw}
 </style>
@@ -26,7 +34,9 @@ article div{flex-wrap:wrap}footer{flex-wrap:wrap}
  <summary style="cursor:pointer">PicoGallery · MIT 许可与第三方声明</summary>
  <pre style="white-space:pre-wrap;overflow-wrap:anywhere"><!--licenses--></pre>
 </details>
-<dialog><div id="viewer"></div><footer><span></span><a id="save" download>下载原件</a><button class="remove" id="remove" hidden>删除</button><button id="prev">←</button><button id="next">→</button><button id="close">关闭</button></footer></dialog>
+<template id="copyIcon"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2.5"/><path d="M15.5 5V4.5A2 2 0 0 0 13.5 2.5h-9a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2H5"/></svg></template>
+<template id="trashIcon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 14a1.5 1.5 0 0 0 1.5 1.4h9A1.5 1.5 0 0 0 18 20l1-14M10 10v7m4-7v7"/></svg></template>
+<dialog><div id="viewer"></div><footer><span></span><button class="copy" id="copy" hidden>拷贝图片</button><a id="save" download>下载原件</a><button class="remove" id="remove" hidden>删除</button><button id="prev">←</button><button id="next">→</button><button id="close">关闭</button></footer></dialog>
 <div popover="manual" role="status" id="toast"></div>
 <script>
 const $=s=>document.querySelector(s), modal=$('dialog'), tabs=[...document.querySelectorAll('nav button')].slice(0,3);
@@ -34,34 +44,47 @@ let all=[], shown=[], mode=0, current='', busy=false;
 const host=window.chrome?.webview;
 let active='';
 const media=n=>host?active+'/'+n:n;
-let pending='',revision=0,timer;
+let pending='',copying='',revision=0,timer;
 function notify(text){
  const el=$('#toast');el.textContent=text;el.showPopover();
  clearTimeout(timer);timer=setTimeout(()=>el.hidePopover(),4000)
 }
+function requestCopy(n){
+ if(!host||copying||pending||!active||!n.startsWith('Screenshot_'))return;
+ copying=n;document.querySelectorAll('.copy').forEach(b=>b.disabled=true);
+ host.postMessage(['copy',n,active].join('|'))
+}
+$('#copy').prepend($('#copyIcon').content.cloneNode(true));
+$('#copy').onclick=()=>requestCopy(current);
 function requestDelete(n){
  const item=all.find(row=>row[0]===n);
- if(!host||pending||!item||!n.startsWith('Screenshot_'))return;
+ if(!host||pending||copying||!item||!n.startsWith('Screenshot_'))return;
  pending=n;document.querySelectorAll('.remove').forEach(b=>b.disabled=true);
  host.postMessage(['delete',...item,active].join('|'))
 }
 $('#remove').onclick=()=>requestDelete(current);
 host?.addEventListener('message',e=>{
- const [status,n]=String(e.data).split('|');
+ const [status,n,serial]=String(e.data).split('|');
+ if(status==='copied'||status==='copyFailed'){
+  if(serial!==active||n!==copying)return;
+  copying='';document.querySelectorAll('.copy').forEach(b=>b.disabled=false);
+  notify(status==='copied'?'图片已拷贝到剪贴板':'拷贝失败，请检查连接或稍后重试');
+  return
+ }
  if(!pending||n!==pending)return;
  pending='';document.querySelectorAll('.remove').forEach(b=>b.disabled=false);
  if(status==='cancel')return;
  revision++;
  if(status==='removed'){
   if(modal.open&&current===n)modal.close();
-  all=all.filter(row=>row[0]!==n);render();notify('已从 头显 删除截图')
+  all=all.filter(row=>row[0]!==n);render();notify('已从头显删除截图')
  }else notify('未能确认删除结果，请检查连接并刷新相册');
  refresh(true)
 });
 const video=n=>n.endsWith('.mp4'), stamp=n=>n.split('_')[1].split('-'), time=n=>stamp(n)[1].slice(0,8).replaceAll('.',':');
 function display(n){
  current=n;
- $('#remove').hidden=!host||video(n);
+ $('#copy').hidden=$('#remove').hidden=!host||video(n);
  $('#save').href=media(n);$('#save').download=n;
  const el=document.createElement(video(n)?'video':'img');
  if(video(n)){el.controls=true;el.autoplay=true}
@@ -91,10 +114,15 @@ function render(){
   link.onclick=e=>e.stopPropagation();
   card.querySelector('div').append(link);
   if(host&&!video(n)){
-   const del=document.createElement('button');del.className='remove';del.textContent='删除';
-   del.title='从 头显 删除 '+n;del.disabled=!!pending;
-   del.onclick=e=>{e.stopPropagation();requestDelete(n)};
-   card.querySelector('div').append(del)
+   function action(kind,icon,label,handler,disabled){
+    const b=document.createElement('button');b.className='action '+kind;
+    b.title=label;b.setAttribute('aria-label',label+' '+n);b.disabled=disabled;
+    b.append($(icon).content.cloneNode(true));
+    b.onclick=e=>{e.stopPropagation();handler(n)};
+    card.querySelector('figure').append(b)
+   }
+   action('remove','#trashIcon','从头显删除截图',requestDelete,!!pending);
+   action('copy','#copyIcon','拷贝图片',requestCopy,!!copying)
   }
   card.onclick=()=>display(n);card.onkeydown=e=>{if(e.target===card&&e.key==='Enter')display(n)};grid.append(card)
  }

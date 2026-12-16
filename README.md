@@ -7,6 +7,10 @@ PicoGallery 是一款 Windows 桌面相册。通过 USB 或无线 ADB 连接 PIC
 
 媒体按需读取，列表每 5 秒刷新一次。图片支持左右键切换，录屏支持拖动进度。可以为多台头显命名、切换和暂停自动重连。
 
+- **拷贝截图**：点击缩略图右下角的双页图标，或在详情里点击「拷贝图片」。原尺寸图片会进入 Windows 剪贴板，可用 Ctrl+V 粘贴，无需先下载。
+- **删除截图**：点击缩略图右上角的垃圾桶，或在详情里点击「删除」。确认后永久删除头显原件，电脑上已下载的副本不受影响。
+- **下载原件**：截图和录屏都可以下载。录屏没有拷贝或删除按钮。
+
 **[下载 PicoGallery.exe](https://github.com/1000Delta/PicoGallery/releases/latest/download/PicoGallery.exe)** · [发行记录](https://github.com/1000Delta/PicoGallery/releases) · [反馈问题](https://github.com/1000Delta/PicoGallery/issues)
 
 ## 快速开始
@@ -16,7 +20,7 @@ PicoGallery 是一款 Windows 桌面相册。通过 USB 或无线 ADB 连接 PIC
 3. 在头显开启开发者模式和 USB 调试，用数据线连接电脑，在头显内确认授权。
 4. 双击 `PicoGallery.exe`。首次启动只有一台已授权的 PICO 在线时会自动选中。多台设备同时在线时，在右上角「设备管理」选择「添加并使用」。
 
-应用不会自动复制整个相册。点击「下载」可保存原件。**确认删除截图会永久删除头显上的原件**，已下载的副本不受影响。录屏没有删除入口。
+应用不会自动复制整个相册。
 
 ## 无线连接
 
@@ -61,12 +65,20 @@ pwsh -NoProfile -File ./build.ps1 -Test -Package
 
 ## GitHub Actions
 
-[构建工作流](.github/workflows/build.yml) 在推送到 `main`、提交 PR 或手动触发时运行测试并上传 Windows x64 构建产物。维护者确认目标提交通过后，可推送形如 `vX.Y.Z` 的标签。标签构建从标签读取版本号，重新测试、打包并核对校验和，成功后创建 GitHub Release。
+[构建工作流](.github/workflows/build.yml) 从 `VERSION` 读取版本号，在推送到 `main`、提交 PR 或手动触发时运行测试，上传 Windows x64 EXE 和校验文件。
+
+[发布工作流](.github/workflows/release.yml) 只在推送版本标签时运行。它校验标签与 `VERSION` 一致，查找本仓库 `main` 上同一提交成功的构建，下载并验证产物后原样发布。PR 构建不能用于发布。缺少产物、版本不符或校验失败都会停止发布，不会重新编译。
+
+将新版 `VERSION` 和代码一起提交到 `main`。确认工作区干净且 HEAD 对应目标提交，然后执行以下命令。若构建产物过期，可在 `main` 仍指向该提交时手动运行构建，再重试发布。
 
 ```powershell
-gh workflow run build.yml --ref main
-gh run list --workflow build.yml --limit 5
-gh run watch <run-id> --exit-status
+$sha = git rev-parse HEAD
+$run = gh run list --workflow build.yml --branch main --commit $sha --limit 1 --json databaseId --jq '.[0].databaseId'
+gh run watch $run --exit-status
+if ($LASTEXITCODE) { throw 'Build failed' }
+$tag = 'v' + (Get-Content VERSION -Raw).Trim()
+git tag -a $tag $sha -m "PicoGallery $tag"
+if (!$LASTEXITCODE) { git push origin "refs/tags/$tag" }
 ```
 
 ## 许可

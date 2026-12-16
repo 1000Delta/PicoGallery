@@ -97,7 +97,8 @@ host.addEventListener('message',e=>{
  manage.textContent=(chosen?chosen.label+' · ':'')+'设备管理  ▾';manage.title='设备管理';
  const transport=chosen?.wifi||chosen?.usb||'';
  if(active!==data.active||transport!==previous){
-  active=data.active;previous=transport;revision++;current='';pending='';
+  active=data.active;previous=transport;revision++;current='';pending='';copying='';
+  $('#copy').disabled=$('#remove').disabled=false;
   if(modal.open)modal.close();all=[];render();
   if(active){$('#status').textContent='正在加载';refresh(true)}
  }
