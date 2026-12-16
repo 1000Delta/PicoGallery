@@ -1,10 +1,10 @@
 #Requires -Version 7.0
-param([switch]$Test, [switch]$Package, [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.0')
+param([switch]$Test, [switch]$Package, [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.1')
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
     $wv='.build/webview2'
-    $out='dist/PicoGallery'
+    $out='dist'
     $csc="$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     New-Item -ItemType Directory -Force $out,$wv | Out-Null
 
@@ -24,8 +24,10 @@ try {
     }
     Expand-Archive $zip $wv -Force
     $dlls=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll')
-    foreach($dll in $dlls){Copy-Item "$wv/lib/net462/$dll" $out -Force}
-    Copy-Item "$wv/runtimes/win-x64/native/WebView2Loader.dll","$wv/LICENSE.txt","$wv/NOTICE.txt" $out -Force
+    $notices = @('PicoGallery', (Get-Content LICENSE -Raw), 'Microsoft WebView2 SDK',
+        (Get-Content "$wv/LICENSE.txt" -Raw), (Get-Content "$wv/NOTICE.txt" -Raw)) -join "`n"
+    $page = (Get-Content assets/index.html -Raw).Replace('<!--licenses-->', [Net.WebUtility]::HtmlEncode($notices))
+    Set-Content .build/index.html $page -Encoding utf8
 
     Add-Type -AssemblyName System.Drawing
     $bitmap=[Drawing.Bitmap]::new(64,64)
@@ -45,16 +47,15 @@ try {
     $options=@('/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize+',
         '/win32manifest:src\app.manifest',"/win32icon:$wv/icon.ico","/out:$out/PicoGallery.exe",
         '/r:System.Web.Extensions.dll','/resource:assets/devices.html,devices.html',
-        '/resource:assets/index.html,index.html',"/r:$out/$($dlls[0])","/r:$out/$($dlls[1])")
-    & $csc @options src\Gallery.cs src\Devices.cs .build\Version.cs
+        '/resource:.build/index.html,index.html','/resource:src/App.config,PicoGallery.exe.config',
+        "/resource:$wv/runtimes/win-x64/native/WebView2Loader.dll,WebView2Loader.dll")
+    foreach($dll in $dlls){
+        $options += "/r:$wv/lib/net462/$dll", "/resource:$wv/lib/net462/$dll,$dll"
+    }
+    & $csc @options src\Program.cs src\Gallery.cs src\Devices.cs .build\Version.cs
     if($LASTEXITCODE){throw 'Compilation failed'}
-    Copy-Item src\App.config "$out/PicoGallery.exe.config" -Force
     if($Package){
-        $archive="dist/PicoGallery-v$Version-win-x64.zip"
-        $files=@('PicoGallery.exe','PicoGallery.exe.config','WebView2Loader.dll','LICENSE.txt','NOTICE.txt')+$dlls
-        $paths=$files | ForEach-Object { Join-Path $out $_ }
-        Compress-Archive -LiteralPath $paths -DestinationPath $archive -Force
-        "$((Get-FileHash $archive).Hash.ToLowerInvariant())  $(Split-Path $archive -Leaf)" | Set-Content "$archive.sha256" -Encoding ascii
+        "$((Get-FileHash "$out/PicoGallery.exe").Hash.ToLowerInvariant())  PicoGallery.exe" | Set-Content "$out/PicoGallery.exe.sha256" -Encoding ascii
     }
 } finally {
     Pop-Location

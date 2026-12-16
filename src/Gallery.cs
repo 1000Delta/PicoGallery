@@ -287,7 +287,7 @@ class Gallery : Form {
             else{MessageBox.Show(ex.Message,"PicoGallery");window.Close();}
         }
     }
-    [STAThread] static void Main(string[] args){
+    internal static void StartGallery(string[] args){
         dpiCheck=args.Length==1&&args[0]=="--check-dpi";
         if(dpiCheck||args.Length==1&&args[0]=="--check")probe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,dpiCheck?"dpi.txt":"check.txt");
         Application.EnableVisualStyles();

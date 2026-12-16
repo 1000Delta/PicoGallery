@@ -31,8 +31,8 @@ jobs:
         with:
           name: PicoGallery-win-x64
           path: |
-            dist/*.zip
-            dist/*.zip.sha256
+            dist/PicoGallery.exe
+            dist/PicoGallery.exe.sha256
           if-no-files-found: error
 
   release:
@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c *.sha256
-          gh release create "$GITHUB_REF_NAME" *.zip *.sha256 \
+          gh release create "$GITHUB_REF_NAME" PicoGallery.exe PicoGallery.exe.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "PicoGallery $GITHUB_REF_NAME" \
-            --notes "Windows x64 · 解压后运行 PicoGallery.exe。需要 ADB 和 WebView2 Runtime。连接方法见 [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)。"
+            --notes "Windows x64 · 单文件版。下载 PicoGallery.exe 即可运行，无需解压或另行复制 DLL。需要 ADB、.NET Framework 4.8 和 WebView2 Runtime。项目采用 MIT 许可。连接方法见 [README](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)。"

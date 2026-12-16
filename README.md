@@ -7,12 +7,12 @@ PicoGallery 是一款 Windows 桌面相册。通过 USB 或无线 ADB 连接 PIC
 
 媒体按需读取，列表每 5 秒刷新一次。图片支持左右键切换，录屏支持拖动进度。可以为多台头显命名、切换和暂停自动重连。
 
-**[下载最新版本](https://github.com/1000Delta/PicoGallery/releases/latest)** · [查看构建记录](https://github.com/1000Delta/PicoGallery/actions/workflows/build.yml) · [反馈问题](https://github.com/1000Delta/PicoGallery/issues)
+**[下载 PicoGallery.exe](https://github.com/1000Delta/PicoGallery/releases/latest/download/PicoGallery.exe)** · [发行记录](https://github.com/1000Delta/PicoGallery/releases) · [反馈问题](https://github.com/1000Delta/PicoGallery/issues)
 
 ## 快速开始
 
 1. 在 Windows 10 或 11 x64 上安装 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)。将包含 `adb.exe` 的目录加入 `PATH`。已通过 Android Studio 安装到默认位置的用户可跳过此步。
-2. 从 Releases 下载 `PicoGallery-vX.Y.Z-win-x64.zip`，解压到可写目录，保留全部 DLL 和配置文件。需要 [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+2. 从 Releases 下载单个 `PicoGallery.exe`。系统需有 [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。从 v0.1.0 升级时，请关闭旧版，将新 EXE 放入空目录，避免加载旧版组件。已保存的设备记录会保留。
 3. 在头显开启开发者模式和 USB 调试，用数据线连接电脑，在头显内确认授权。
 4. 双击 `PicoGallery.exe`。首次启动只有一台已授权的 PICO 在线时会自动选中。多台设备同时在线时，在右上角「设备管理」选择「添加并使用」。
 
@@ -55,8 +55,8 @@ cd PicoGallery
 pwsh -NoProfile -File ./build.ps1 -Test -Package
 ```
 
-- `dist/PicoGallery/PicoGallery.exe` 为本地程序。
-- `dist/*.zip` 和 `dist/*.zip.sha256` 为分发包和校验文件。用 `Get-FileHash .\dist\*.zip` 核对 SHA-256。
+- `dist/PicoGallery.exe` 为单文件程序，`dist/PicoGallery.exe.sha256` 为校验文件。用 `Get-FileHash .\dist\PicoGallery.exe` 核对 SHA-256。
+- 两个 WebView2 托管程序集从内嵌资源加载。原生加载器和 DPI 配置首次使用时写入 `%LOCALAPPDATA%\PicoGallery\Runtime`，每次启动校验内容。无需手动管理同目录 DLL。
 - `src/` 包含 WinForms 宿主与 ADB 设备管理代码，`assets/` 包含内嵌页面，`tests/` 包含设备管理测试。
 
 ## GitHub Actions
@@ -68,5 +68,9 @@ gh workflow run build.yml --ref main
 gh run list --workflow build.yml --limit 5
 gh run watch <run-id> --exit-status
 ```
+
+## 许可
+
+PicoGallery 源码采用 [MIT 许可](LICENSE)。随程序分发的 Microsoft WebView2 SDK 组件保留其原始许可，完整条款可在相册底部的「MIT 许可与第三方声明」查看。
 
 PicoGallery 是独立开发的第三方工具，与 PICO 官方无隶属关系。
