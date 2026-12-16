@@ -1,0 +1,113 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PicoGallery</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1640px;background:#101317;color:#f3f6f8;padding:0 5vw 60px;font:15px "Microsoft YaHei",sans-serif}
+header,nav,footer,article div{display:flex;align-items:center;gap:10px}header{padding:28px 0;border-bottom:1px solid #ffffff19}strong{font-size:22px;letter-spacing:3px}small,span{color:#a3acb6}header small{margin-left:auto}i{background:#9cf0cf;color:#11251e;border-radius:12px;padding:8px;font: bold 18px monospace}
+h1{font-size:32px;margin:34px 0 20px}button{background:#242a31;color:#c7cdd6;font:inherit;cursor:pointer;border:none;border-radius:30px;padding:9px 18px}button:hover{background:#39414b;color:white}button.on{background:#9cf0cf;color:#10241e}nav button:last-child{margin-left:auto}
+h2{margin:32px 0 15px;font-size:16px;font-weight:500}section{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(295px,100%),1fr));gap:24px 18px}
+article{cursor:pointer}article:hover img,article:hover video{outline:2px solid #9cf0cf}article div{justify-content:space-between;margin-top:9px;font:14px monospace}
+figure{position:relative;margin:0}b{position:absolute;bottom:10px;left:10px;border-radius:7px;background:#080a0ccc;font-size:12px;padding:5px 8px}
+article img,article video{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#060708;border-radius:12px}
+dialog{border:0;background:#101317;color:white;padding:12px;border-radius:16px;max-width:97vw}dialog::backdrop{background:#030509ed}dialog video,dialog img{display:block;width:88vw;height:78vh;object-fit:contain}footer{justify-content:center;padding-top:10px}footer span{margin-right:auto}#note{color:#aec0ce}
+@media(max-width:600px){button{padding:8px 11px}header span{display:none}footer{flex-wrap:wrap}footer span{width:100%}}
+a[download]{display:inline-flex;align-items:center;gap:5px;color:#9cf0cf;text-decoration:none;background:#19312e;border-radius:24px;padding:8px 14px;font:14px "Microsoft YaHei",sans-serif}
+a[download]:hover{background:#9cf0cf;color:#10241e}
+a[download]::before{content:"⤓";font:18px/1 "Segoe UI Symbol",sans-serif}
+article div span{margin-left:auto}
+.remove{background:#382529;color:#ffaaa8;padding:8px 12px;font:14px "Microsoft YaHei",sans-serif}
+.remove:hover{background:#713338}.remove:disabled{opacity:.45;cursor:wait}
+article div{flex-wrap:wrap}footer{flex-wrap:wrap}
+#toast{position:fixed;inset:auto 0 26px;margin:auto;border:1px solid #495460;border-radius:12px;background:#222b35;color:white;padding:12px 20px;max-width:88vw}
+</style>
+<header><i>◫</i><strong>PicoGallery</strong><small id="status">正在连接</small></header>
+<h1>我的相册</h1><nav><button class="on">全部</button><button>截图</button><button>录屏</button><button id="refresh">↻ 刷新</button></nav>
+<p id="note"></p><main></main>
+<dialog><div id="viewer"></div><footer><span></span><a id="save" download>下载原件</a><button class="remove" id="remove" hidden>删除</button><button id="prev">←</button><button id="next">→</button><button id="close">关闭</button></footer></dialog>
+<div popover="manual" role="status" id="toast"></div>
+<script>
+const $=s=>document.querySelector(s), modal=$('dialog'), tabs=[...document.querySelectorAll('nav button')].slice(0,3);
+let all=[], shown=[], mode=0, current='', busy=false;
+const host=window.chrome?.webview;
+let active='';
+const media=n=>host?active+'/'+n:n;
+let pending='',revision=0,timer;
+function notify(text){
+ const el=$('#toast');el.textContent=text;el.showPopover();
+ clearTimeout(timer);timer=setTimeout(()=>el.hidePopover(),4000)
+}
+function requestDelete(n){
+ const item=all.find(row=>row[0]===n);
+ if(!host||pending||!item||!n.startsWith('Screenshot_'))return;
+ pending=n;document.querySelectorAll('.remove').forEach(b=>b.disabled=true);
+ host.postMessage(['delete',...item,active].join('|'))
+}
+$('#remove').onclick=()=>requestDelete(current);
+host?.addEventListener('message',e=>{
+ const [status,n]=String(e.data).split('|');
+ if(!pending||n!==pending)return;
+ pending='';document.querySelectorAll('.remove').forEach(b=>b.disabled=false);
+ if(status==='cancel')return;
+ revision++;
+ if(status==='removed'){
+  if(modal.open&&current===n)modal.close();
+  all=all.filter(row=>row[0]!==n);render();notify('已从 头显 删除截图')
+ }else notify('未能确认删除结果，请检查连接并刷新相册');
+ refresh(true)
+});
+const video=n=>n.endsWith('.mp4'), stamp=n=>n.split('_')[1].split('-'), time=n=>stamp(n)[1].slice(0,8).replaceAll('.',':');
+function display(n){
+ current=n;
+ $('#remove').hidden=!host||video(n);
+ $('#save').href=media(n);$('#save').download=n;
+ const el=document.createElement(video(n)?'video':'img');
+ if(video(n)){el.controls=true;el.autoplay=true}
+ el.src=media(n);el.onerror=()=>$('#note').textContent='无法预览，请检查连接或等待录制结束';
+ $('#viewer').replaceChildren(el);$('footer span').textContent=stamp(n)[0]+'  '+time(n);
+ if(!modal.open)modal.showModal()
+}
+function move(step){if(shown.length)display(shown[(shown.indexOf(current)+step+shown.length)%shown.length])}
+$('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1);$('#close').onclick=()=>modal.close();
+modal.onclose=()=>$('#viewer').replaceChildren();
+document.onkeydown=e=>{if(modal.open&&!video(current)&&['ArrowLeft','ArrowRight'].includes(e.key))move(e.key==='ArrowLeft'?-1:1)};
+function render(){
+ const main=$('main');main.replaceChildren();shown=[];
+ let day='',grid;
+ tabs.forEach((t,i)=>t.classList.toggle('on',mode===i));
+ for(const [n,size] of all){
+  if(mode&&mode!==(video(n)?2:1))continue;
+  shown.push(n);
+  if(day!==stamp(n)[0]){
+   day=stamp(n)[0];const h=document.createElement('h2');h.textContent=day.replaceAll('.',' / ');
+   grid=document.createElement('section');main.append(h,grid)
+  }
+  const card=document.createElement('article');card.tabIndex=0;
+  card.innerHTML='<figure>'+(video(n)?'<video muted preload="metadata" src="'+media(n)+'#t=0.1"></video><b>▶　录屏</b>':'<img loading="lazy" src="'+media(n)+'" alt="截图">')+'</figure><div>'+time(n)+'<span>'+(size/1048576).toFixed(1)+' MB</span></div>';
+  const link=document.createElement('a');
+  link.href=media(n);link.download=n;link.textContent='下载';link.title='下载 '+n;
+  link.onclick=e=>e.stopPropagation();
+  card.querySelector('div').append(link);
+  if(host&&!video(n)){
+   const del=document.createElement('button');del.className='remove';del.textContent='删除';
+   del.title='从 头显 删除 '+n;del.disabled=!!pending;
+   del.onclick=e=>{e.stopPropagation();requestDelete(n)};
+   card.querySelector('div').append(del)
+  }
+  card.onclick=()=>display(n);card.onkeydown=e=>{if(e.target===card&&e.key==='Enter')display(n)};grid.append(card)
+ }
+ $('#note').textContent=shown.length?'':'暂无内容';
+}
+tabs.forEach((t,i)=>t.onclick=()=>{mode=i;render()});
+async function refresh(force=false){
+ if(busy||pending||(host&&!active))return;busy=true;
+ const rev=revision;
+ try{
+  const r=await fetch(media('list'),{signal:AbortSignal.timeout(4500)});if(!r.ok)throw Error();
+  const data=(await r.json()).sort((a,b)=>b[2]-a[2]);
+  if(rev!==revision||pending)return;
+  if(force||JSON.stringify(data)!==JSON.stringify(all)){all=data;render()}
+  $('#status').textContent='● '+(r.headers.get('X-Transport')||'已连接')+'　·　'+all.length+' 项'+(host?'':'　·　只读');$('#status').style.color='#9cf0cf'
+ }catch{if(rev!==revision)return;$('#status').textContent='等待 头显 · 请连接无线 ADB 或 USB';$('#status').style.color='#ffb67c'}
+ finally{busy=false;if(rev!==revision)refresh(true)}
+}
+$('#refresh').onclick=()=>refresh(true);refresh(true);setInterval(()=>{if(!document.hidden&&!modal.open)refresh()},5000);
+</script><!--devices--></html>

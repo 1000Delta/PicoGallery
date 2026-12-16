@@ -1,0 +1,115 @@
+<style>
+#manage{margin-left:auto;max-width:40%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#9cf0cf}
+header small{margin-left:0}header{flex-wrap:wrap}
+#devices{width:min(680px,94vw);max-height:90vh;padding:24px;background:#171d24;color:#f0f4f8;border:1px solid #36414a}
+#devices h2{margin:0;font-size:22px;font-weight:600}
+#devices p{line-height:1.65;color:#adb8c4;margin:10px 0 16px;overflow-wrap:anywhere}
+#devices button{font-size:14px;padding:8px 14px;background:#2c3541}
+#devices button:hover{background:#414e5d}
+#devices button.primary{background:#9cf0cf;color:#10241e}
+#devices button:disabled{opacity:.45;cursor:wait}
+#devices .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#devices .row{border-top:1px solid #303943;padding:15px 0}
+#devices .row strong{font-size:16px;letter-spacing:0;overflow-wrap:anywhere}
+#devices .row small{color:#a7b7c9;display:block;margin:6px 0 12px;font:13px/1.6 monospace;overflow-wrap:anywhere}
+#devices details{border-top:1px solid #303943;padding:14px 0}
+#devices summary{cursor:pointer;font-weight:600}
+#devices input{font:inherit;border:1px solid #495361;border-radius:9px;background:#10141a;color:white;padding:9px 10px;min-width:0;width:100%;margin:6px 0 12px}
+#devices label{flex:1;min-width:150px;font-size:13px;color:#b8c4d2}
+#info{color:#9cf0cf;line-height:1.6;min-height:24px}
+</style>
+<dialog id="devices" aria-labelledby="heading">
+<div class="line"><h2 id="heading" style="margin-right:auto">设备管理</h2><button id="scan">重新检测</button><button id="done">完成</button></div>
+<p>新头显请开启 USB 调试，连接数据线并在头显内允许这台电脑。也可以通过下方的无线调试配对。</p>
+<div id="info" role="status"></div><div id="rows"></div>
+<details id="add">
+<summary>添加无线设备</summary>
+<p>已授权的设备可直接填写连接地址。使用配对码时，先在头显的无线调试页选择“使用配对码配对设备”。配对端口和连接端口通常不同。</p>
+<div class="line"><label>配对地址<input id="pairip" placeholder="192.168.1.20:37123" autocomplete="off"></label><label>六位配对码<input id="code" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="仅本次使用"></label></div>
+<label>连接地址（无线调试主页的 IP 和端口）<input id="addr" placeholder="192.168.1.20:38561" autocomplete="off"></label>
+<div class="line"><button id="pair" class="primary">配对</button><button id="connect">直接连接</button></div>
+<p>传统无线 ADB 默认端口为 5555，仅适合可信局域网。关闭相册不会关闭头显的调试端口。</p>
+</details></dialog>
+<script>
+(()=>{
+const panel=$('#devices'),manage=document.createElement('button');
+manage.id='manage';manage.textContent='设备管理';$('#status').before(manage);
+let running=false,waiting=null,last='',previous='',first=true;
+function send(action,fields={}){
+ if(running){if(action!=='scan')waiting=[action,fields];return}
+ running=true;
+ if(action!=='scan'){
+  $('#info').textContent='正在处理…';
+  panel.querySelectorAll('button:not(#done)').forEach(b=>b.disabled=true)
+ }
+ host.postMessage('devices|'+JSON.stringify({action,...fields}))
+}
+manage.onclick=()=>{panel.showModal();send('scan')};
+$('#scan').onclick=()=>{$('#info').textContent='';last='';send('scan')};
+$('#done').onclick=()=>panel.close();
+panel.onclose=()=>{$('#code').value=''};
+$('#pair').onclick=()=>{
+ send('pair',{pairing:$('#pairip').value.trim(),code:$('#code').value.trim(),address:$('#addr').value.trim()});
+ $('#code').value=''
+};
+$('#connect').onclick=()=>{
+ let address=$('#addr').value.trim();if(!address.includes(':'))address+=':5555';
+ send('connect',{address})
+};
+function rows(data){
+ const root=$('#rows');root.replaceChildren();
+ if(!data.rows.length)root.textContent='尚未发现头显';
+ for(const d of data.rows){
+  const row=document.createElement('div');row.className='row';
+  const title=document.createElement('strong'),detail=document.createElement('small'),actions=document.createElement('div');
+  actions.className='line';
+  title.textContent=(d.serial===data.selected?'✓  ':'')+d.label;
+  if(d.serial===data.selected)title.style.color='#9cf0cf';
+  detail.textContent=[d.serial,d.paused?'已暂停':d.wifi||d.usb?[d.usb?'USB':'',d.wifi?'Wi-Fi '+d.wifi:''].filter(Boolean).join(' + '):'离线'+(d.address?' · '+d.address:'')].join('　');
+  function button(text,fn,primary=false){
+   const b=document.createElement('button');b.textContent=text;b.onclick=fn;
+   if(primary)b.className='primary';actions.append(b)
+  }
+  const serial=d.serial;
+  if(serial!==data.active)button(!d.saved?'添加并使用':d.paused?'恢复连接':serial===data.selected?'立即重试':'切换',()=>send('select',{serial}),true);
+  if(d.usb&&!d.wifi)button('开启无线',()=>{
+   if(confirm('将在 '+serial+' 开启未加密的无线 ADB 端口 5555，USB 调试会短暂重连。确认当前是可信网络并继续？'))send('wifi',{serial})
+  });
+  if(d.saved){
+   button('重命名',()=>{const label=prompt('设置设备名称',d.label);if(label!==null)send('rename',{serial,label})});
+   if(!d.paused)button(d.wifi?'断开':'暂停',()=>{
+    if(!d.wifi||confirm('断开此头显的电脑 ADB 无线连接并暂停自动重连？其他调试工具也会断开。'))send('pause',{serial})
+   });
+   button('移除',()=>{if(confirm('移除 '+d.label+' 的本机记录？不会删除媒体，也不会撤销系统授权。'))send('remove',{serial})})
+  }
+  row.append(title,detail,actions);root.append(row)
+ }
+}
+host.addEventListener('message',e=>{
+ const data=e.data;if(data?.kind!=='devices')return;
+ running=false;
+ panel.querySelectorAll('button').forEach(b=>b.disabled=false);
+ if(data.message||$('#info').textContent==='正在处理…')$('#info').textContent=data.message;
+ if(data.unauthorized)$('#info').textContent='请在头显内允许 USB 调试';
+ const signature=JSON.stringify([data.selected,data.rows]);
+ if(signature!==last){rows(data);last=signature}
+ const chosen=data.rows.find(x=>x.serial===data.selected);
+ manage.textContent=(chosen?chosen.label+' · ':'')+'设备管理  ▾';manage.title='设备管理';
+ const transport=chosen?.wifi||chosen?.usb||'';
+ if(active!==data.active||transport!==previous){
+  active=data.active;previous=transport;revision++;current='';pending='';
+  if(modal.open)modal.close();all=[];render();
+  if(active){$('#status').textContent='正在加载';refresh(true)}
+ }
+ if(!active){
+  $('#status').textContent=chosen?.paused?'已暂停':chosen?'离线 · 等待重连':'未选择设备';
+  $('#status').style.color='#ffb67c';
+  $('#note').textContent=chosen?.paused?'在设备管理中恢复连接':chosen?'请检查头显网络或连接 USB 数据线':'请打开设备管理，选择或添加头显'
+ }
+ if(first&&!chosen&&!panel.open)panel.showModal();
+ first=false;
+ if(waiting){const next=waiting;waiting=null;send(...next)}
+});
+send('scan');setInterval(()=>{if(!pending)send('scan')},5000)
+})();
+</script>

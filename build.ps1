@@ -1,0 +1,61 @@
+#Requires -Version 7.0
+param([switch]$Test, [switch]$Package, [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version='0.1.0')
+$ErrorActionPreference='Stop'
+Push-Location $PSScriptRoot
+try {
+    $wv='.build/webview2'
+    $out='dist/PicoGallery'
+    $csc="$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    New-Item -ItemType Directory -Force $out,$wv | Out-Null
+
+    if($Test){
+        & $csc /nologo /codepage:65001 /out:.build/DeviceTests.exe /r:System.Web.Extensions.dll src\Devices.cs tests\DeviceTests.cs
+        if($LASTEXITCODE){throw 'Test compilation failed'}
+        & ./.build/DeviceTests.exe
+        if($LASTEXITCODE){throw 'Device tests failed'}
+    }
+
+    $zip="$wv/sdk.zip"
+    if(!(Test-Path $zip)){
+        Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg' -OutFile $zip
+    }
+    if((Get-FileHash $zip).Hash -ne 'EF128016DD1E51C59178C827ED5B8AA3322C57AFA8675D930F8109505542AD74'){
+        throw 'WebView2 SDK checksum mismatch. Clear .build/webview2/sdk.zip and retry.'
+    }
+    Expand-Archive $zip $wv -Force
+    $dlls=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll')
+    foreach($dll in $dlls){Copy-Item "$wv/lib/net462/$dll" $out -Force}
+    Copy-Item "$wv/runtimes/win-x64/native/WebView2Loader.dll","$wv/LICENSE.txt","$wv/NOTICE.txt" $out -Force
+
+    Add-Type -AssemblyName System.Drawing
+    $bitmap=[Drawing.Bitmap]::new(64,64)
+    $g=[Drawing.Graphics]::FromImage($bitmap)
+    $g.SmoothingMode='AntiAlias'
+    $ink=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(16,27,33))
+    $mint=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(149,240,207))
+    $g.FillEllipse($ink,0,0,64,64)
+    $g.DrawRectangle([Drawing.Pen]::new($mint,3),13,17,38,30)
+    $g.FillEllipse($mint,21,23,8,8)
+    $g.FillPolygon($mint,[Drawing.Point[]]@('17,43','27,34','32,38','41,27','48,36','48,43'))
+    $icon=[Drawing.Icon]::FromHandle($bitmap.GetHicon())
+    $stream=[IO.File]::Create((Join-Path (Resolve-Path $wv) 'icon.ico'))
+    $icon.Save($stream);$stream.Close();$g.Dispose();$bitmap.Dispose()
+
+    Set-Content .build\Version.cs "[assembly: System.Reflection.AssemblyVersion(`"$Version.0`")]" -Encoding ascii
+    $options=@('/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize+',
+        '/win32manifest:src\app.manifest',"/win32icon:$wv/icon.ico","/out:$out/PicoGallery.exe",
+        '/r:System.Web.Extensions.dll','/resource:assets/devices.html,devices.html',
+        '/resource:assets/index.html,index.html',"/r:$out/$($dlls[0])","/r:$out/$($dlls[1])")
+    & $csc @options src\Gallery.cs src\Devices.cs .build\Version.cs
+    if($LASTEXITCODE){throw 'Compilation failed'}
+    Copy-Item src\App.config "$out/PicoGallery.exe.config" -Force
+    if($Package){
+        $archive="dist/PicoGallery-v$Version-win-x64.zip"
+        $files=@('PicoGallery.exe','PicoGallery.exe.config','WebView2Loader.dll','LICENSE.txt','NOTICE.txt')+$dlls
+        $paths=$files | ForEach-Object { Join-Path $out $_ }
+        Compress-Archive -LiteralPath $paths -DestinationPath $archive -Force
+        "$((Get-FileHash $archive).Hash.ToLowerInvariant())  $(Split-Path $archive -Leaf)" | Set-Content "$archive.sha256" -Encoding ascii
+    }
+} finally {
+    Pop-Location
+}

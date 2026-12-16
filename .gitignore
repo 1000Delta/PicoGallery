@@ -1,0 +1,9 @@
+/.build/
+/dist/
+.vs/
+*.user
+*.log
+devices.json
+*.jks
+*.apk
+assets/key

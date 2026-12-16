@@ -1,0 +1,72 @@
+# PicoGallery
+
+[![Windows build](https://github.com/1000Delta/PicoGallery/actions/workflows/build.yml/badge.svg)](https://github.com/1000Delta/PicoGallery/actions/workflows/build.yml)
+[![下载](https://img.shields.io/github/v/release/1000Delta/PicoGallery?label=Windows%20x64)](https://github.com/1000Delta/PicoGallery/releases/latest)
+
+PicoGallery 是一款 Windows 桌面相册。通过 USB 或无线 ADB 连接 PICO 头显，在电脑上浏览截图、播放录屏和下载原件。头显无需安装应用。
+
+媒体按需读取，列表每 5 秒刷新一次。图片支持左右键切换，录屏支持拖动进度。可以为多台头显命名、切换和暂停自动重连。
+
+**[下载最新版本](https://github.com/1000Delta/PicoGallery/releases/latest)** · [查看构建记录](https://github.com/1000Delta/PicoGallery/actions/workflows/build.yml) · [反馈问题](https://github.com/1000Delta/PicoGallery/issues)
+
+## 快速开始
+
+1. 在 Windows 10 或 11 x64 上安装 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)。将包含 `adb.exe` 的目录加入 `PATH`。已通过 Android Studio 安装到默认位置的用户可跳过此步。
+2. 从 Releases 下载 `PicoGallery-vX.Y.Z-win-x64.zip`，解压到可写目录，保留全部 DLL 和配置文件。需要 [.NET Framework 4.8](https://dotnet.microsoft.com/download/dotnet-framework/net48) 和 [WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+3. 在头显开启开发者模式和 USB 调试，用数据线连接电脑，在头显内确认授权。
+4. 双击 `PicoGallery.exe`。首次启动只有一台已授权的 PICO 在线时会自动选中。多台设备同时在线时，在右上角「设备管理」选择「添加并使用」。
+
+应用不会自动复制整个相册。点击「下载」可保存原件。**确认删除截图会永久删除头显上的原件**，已下载的副本不受影响。录屏没有删除入口。
+
+## 无线连接
+
+电脑与头显需在同一可信局域网。展开「设备管理 → 添加无线设备」，按头显支持的方式连接。
+
+| 场景 | 操作 |
+| --- | --- |
+| 头显支持无线调试配对码 | 打开「使用配对码配对设备」，填写配对地址和六位码。连接地址取自无线调试主页，两个端口通常不同。点击「配对」。 |
+| 已授权且知道地址 | 输入局域网 IPv4 地址和端口，点击「直接连接」。省略端口时使用 5555。 |
+| 没有配对码入口 | 先用 USB 授权，点击设备旁的「开启无线」。确认 Wi-Fi 已连接后再拔线。 |
+
+「开启无线」使用未加密的传统 ADB，端口为 5555。只在可信网络使用。退出相册或断开电脑连接不会关闭头显的调试端口。需要关闭时可在仍连接的电脑中执行 `adb -s <头显IP>:5555 usb`，或在头显关闭调试。详见 [ADB 连接说明](https://developer.android.com/tools/adb)。
+
+## 设备和数据
+
+- 同一序列号的 USB 和 Wi-Fi 连接合并显示，优先使用 Wi-Fi。选中的头显离线时不会自动切换到其他设备。
+- 应用运行期间约每 5 秒检查在线状态，约每 15 秒重试已保存的无线地址。地址或端口改变后，请重新输入连接地址或接回 USB。
+- 「暂停」停止自动重连。「断开」还会影响其他使用该无线 ADB 连接的工具。「移除」仅清除本机记录，不撤销头显授权。
+- 设备名称、序列号、地址及选择状态保存在 `%LOCALAPPDATA%\PicoGallery\devices.json`。应用不保存配对码。内置媒体服务仅监听本机回环地址，关闭窗口后停止。
+- 已在 PICO Space Pro 上验证。其他型号需支持 ADB，并使用以下目录和系统默认文件名。自定义文件名可能不会显示。
+
+| 类型 | 头显路径 | 格式 |
+| --- | --- | --- |
+| 截图 | `/sdcard/DCIM/Screenshots/Screenshot_*` | JPEG、JPG、PNG |
+| 录屏 | `/sdcard/DCIM/ScreenRecording/ScreenRecording_*` | MP4 |
+
+如果列表为空，运行 `adb devices -l` 检查连接。出现 `unauthorized` 时在头显内确认授权，出现 `offline` 时唤醒设备并重新连接。反馈问题时请隐去设备序列号、IP 和配对码。
+
+## 从源码构建
+
+使用 Windows x64、[PowerShell 7](https://github.com/PowerShell/PowerShell/releases) 和 .NET Framework 4.8。首次构建会从 NuGet 下载指定版本的 WebView2 SDK，并校验 SHA-256。测试使用模拟设备，无需连接头显。
+
+```powershell
+git clone https://github.com/1000Delta/PicoGallery.git
+cd PicoGallery
+pwsh -NoProfile -File ./build.ps1 -Test -Package
+```
+
+- `dist/PicoGallery/PicoGallery.exe` 为本地程序。
+- `dist/*.zip` 和 `dist/*.zip.sha256` 为分发包和校验文件。用 `Get-FileHash .\dist\*.zip` 核对 SHA-256。
+- `src/` 包含 WinForms 宿主与 ADB 设备管理代码，`assets/` 包含内嵌页面，`tests/` 包含设备管理测试。
+
+## GitHub Actions
+
+[构建工作流](.github/workflows/build.yml) 在推送到 `main`、提交 PR 或手动触发时运行测试并上传 Windows x64 构建产物。维护者确认目标提交通过后，可推送形如 `vX.Y.Z` 的标签。标签构建从标签读取版本号，重新测试、打包并核对校验和，成功后创建 GitHub Release。
+
+```powershell
+gh workflow run build.yml --ref main
+gh run list --workflow build.yml --limit 5
+gh run watch <run-id> --exit-status
+```
+
+PicoGallery 是独立开发的第三方工具，与 PICO 官方无隶属关系。
