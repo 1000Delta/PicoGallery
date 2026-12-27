@@ -11,7 +11,7 @@ try {
     New-Item -ItemType Directory -Force $out,$wv | Out-Null
 
     if($Test){
-        & $csc /nologo /codepage:65001 /out:.build/DeviceTests.exe /r:System.Web.Extensions.dll src\Devices.cs src\ImageCopy.cs tests\DeviceTests.cs
+        & $csc /nologo /codepage:65001 /out:.build/DeviceTests.exe /r:System.Web.Extensions.dll src\Devices.cs src\Mdns.cs src\ImageCopy.cs tests\DeviceTests.cs
         if($LASTEXITCODE){throw 'Test compilation failed'}
         & ./.build/DeviceTests.exe
         if($LASTEXITCODE){throw 'Device tests failed'}
@@ -54,7 +54,7 @@ try {
     foreach($dll in $dlls){
         $options += "/r:$wv/lib/net462/$dll", "/resource:$wv/lib/net462/$dll,$dll"
     }
-    & $csc @options src\Program.cs src\Gallery.cs src\Devices.cs src\ImageCopy.cs .build\Version.cs
+    & $csc @options src\Program.cs src\Gallery.cs src\Devices.cs src\Mdns.cs src\ImageCopy.cs .build\Version.cs
     if($LASTEXITCODE){throw 'Compilation failed'}
     if($Package){
         "$((Get-FileHash "$out/PicoGallery.exe").Hash.ToLowerInvariant())  PicoGallery.exe" | Set-Content "$out/PicoGallery.exe.sha256" -Encoding ascii

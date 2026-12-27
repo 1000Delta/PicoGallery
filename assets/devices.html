@@ -17,16 +17,28 @@ header small{margin-left:0}header{flex-wrap:wrap}
 #devices input{font:inherit;border:1px solid #495361;border-radius:9px;background:#10141a;color:white;padding:9px 10px;min-width:0;width:100%;margin:6px 0 12px}
 #devices label{flex:1;min-width:150px;font-size:13px;color:#b8c4d2}
 #info{color:#9cf0cf;line-height:1.6;min-height:24px}
+#wirelessHint:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:18px;padding:12px 16px;border:1px solid #31534e;border-radius:14px;background:#162926}
+#wirelessHint span{flex:1 1 260px;color:#d7e9e6;line-height:1.6;font-size:14px}
+#wirelessHint button{font-size:14px;padding:8px 14px}
+#wirelessHint button:disabled{opacity:.55;cursor:wait}
+#later{background:transparent}
+#later:hover{background:#29403e}
 </style>
+<aside id="wirelessHint" hidden><span role="status"></span><button class="on" id="wirelessAction"></button><button id="later">暂不提醒</button></aside>
 <dialog id="devices" aria-labelledby="heading">
 <div class="line"><h2 id="heading" style="margin-right:auto">设备管理</h2><button id="scan">重新检测</button><button id="done">完成</button></div>
 <p>新头显请开启 USB 调试，连接数据线并在头显内允许这台电脑。也可以通过下方的无线调试配对。</p>
 <div id="info" role="status"></div><div id="rows"></div>
+<form id="editAddress" hidden>
+ <label><span id="editLabel"></span><input id="editHost" required maxlength="80" placeholder="pico.local:5555 或 192.168.1.20:5555" autocomplete="off"></label>
+ <div class="line"><button class="primary" type="submit">验证并连接</button><button id="cancelEdit" type="button">取消</button></div>
+ <p>可用头显实际广播的 .local 主机名。省略端口时使用 5555。验证序列号成功后才会保存并切换设备。</p>
+</form>
 <details id="add">
 <summary>添加无线设备</summary>
 <p>已授权的设备可直接填写连接地址。使用配对码时，先在头显的无线调试页选择“使用配对码配对设备”。配对端口和连接端口通常不同。</p>
 <div class="line"><label>配对地址<input id="pairip" placeholder="192.168.1.20:37123" autocomplete="off"></label><label>六位配对码<input id="code" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="仅本次使用"></label></div>
-<label>连接地址（无线调试主页的 IP 和端口）<input id="addr" placeholder="192.168.1.20:38561" autocomplete="off"></label>
+<label>连接地址（局域网 IP 或 .local 主机名和端口）<input id="addr" placeholder="pico.local:5555 或 192.168.1.20:38561" autocomplete="off"></label>
 <div class="line"><button id="pair" class="primary">配对</button><button id="connect">直接连接</button></div>
 <p>传统无线 ADB 默认端口为 5555，仅适合可信局域网。关闭相册不会关闭头显的调试端口。</p>
 </details></dialog>
@@ -34,11 +46,16 @@ header small{margin-left:0}header{flex-wrap:wrap}
 (()=>{
 const panel=$('#devices'),manage=document.createElement('button');
 manage.id='manage';manage.textContent='设备管理';$('#status').before(manage);
+const hint=$('#wirelessHint'),wirelessAction=$('#wirelessAction');
+$('header').after(hint);
+const dismissed=new Set();
+let acting=false;
 let running=false,waiting=null,last='',previous='',first=true;
 function send(action,fields={}){
  if(running){if(action!=='scan')waiting=[action,fields];return}
  running=true;
  if(action!=='scan'){
+  acting=true;wirelessAction.disabled=true;
   $('#info').textContent='正在处理…';
   panel.querySelectorAll('button:not(#done)').forEach(b=>b.disabled=true)
  }
@@ -47,7 +64,12 @@ function send(action,fields={}){
 manage.onclick=()=>{panel.showModal();send('scan')};
 $('#scan').onclick=()=>{$('#info').textContent='';last='';send('scan')};
 $('#done').onclick=()=>panel.close();
-panel.onclose=()=>{$('#code').value=''};
+const editor=$('#editAddress'),input=$('#editHost');
+let editing='';
+function cancelEdit(){editor.hidden=true;editing='';input.value=''}
+$('#cancelEdit').onclick=cancelEdit;
+editor.onsubmit=e=>{e.preventDefault();if(editing)send('address',{serial:editing,address:input.value.trim()})};
+panel.onclose=()=>{$('#code').value='';cancelEdit()};
 $('#pair').onclick=()=>{
  send('pair',{pairing:$('#pairip').value.trim(),code:$('#code').value.trim(),address:$('#addr').value.trim()});
  $('#code').value=''
@@ -56,6 +78,33 @@ $('#connect').onclick=()=>{
  let address=$('#addr').value.trim();if(!address.includes(':'))address+=':5555';
  send('connect',{address})
 };
+function wirelessLabel(d){
+ if(d.wifi)return '无线 ADB 已连接';
+ if(d.wireless==null)return '无线 ADB 状态未知';
+ return d.wireless?'无线 ADB 已开启，尚未连接':'无线 ADB 未开启';
+}
+function wirelessButton(d){return d.wireless?'连接无线':'开启无线'}
+function useWireless(d){
+ const serial=d.serial;
+ if(d.wireless)send('connectUsbWifi',{serial});
+ else if(confirm('将在 '+serial+' 开启未加密的无线 ADB 端口 5555，USB 调试会短暂重连。确认当前是可信网络并继续？'))send('wifi',{serial})
+}
+function updateHint(data,d){
+ for(const id of dismissed){
+  if(!data.rows.some(row=>row.serial===id&&row.usb&&!row.wifi))dismissed.delete(id)
+ }
+ hint.hidden=!d?.usb||!!d.wifi||d.paused||d.serial!==data.active||d.wireless==null||dismissed.has(d.serial);
+ if(hint.hidden)return;
+ const help=d.endpoint?(d.wireless?'连接成功后即可拔线。':'想拔线浏览相册？可在可信局域网中开启。'):
+  (d.wireless?'请检查 Wi-Fi 或在设备管理中填写连接地址。':'请先让头显接入可信的 Wi-Fi。');
+ const text='USB 已连接 · '+wirelessLabel(d)+'。'+help;
+ const status=hint.querySelector('span');
+ if(status.textContent!==text)status.textContent=text;
+ wirelessAction.hidden=!d.endpoint;
+ wirelessAction.textContent=wirelessButton(d);
+ wirelessAction.onclick=()=>useWireless(d);
+ $('#later').onclick=()=>{dismissed.add(d.serial);hint.hidden=true}
+}
 function rows(data){
  const root=$('#rows');root.replaceChildren();
  if(!data.rows.length)root.textContent='尚未发现头显';
@@ -66,16 +115,25 @@ function rows(data){
   title.textContent=(d.serial===data.selected?'✓  ':'')+d.label;
   if(d.serial===data.selected)title.style.color='#9cf0cf';
   detail.textContent=[d.serial,d.paused?'已暂停':d.wifi||d.usb?[d.usb?'USB':'',d.wifi?'Wi-Fi '+d.wifi:''].filter(Boolean).join(' + '):'离线'+(d.address?' · '+d.address:'')].join('　');
+  if(d.usb){
+   detail.textContent+=' · '+wirelessLabel(d);
+   if(!d.wifi)detail.textContent+=d.endpoint?' · '+d.endpoint:d.wireless?' · 请检查 Wi-Fi 或手动填写连接地址':' · 请检查头显 Wi-Fi'
+  }
   function button(text,fn,primary=false){
    const b=document.createElement('button');b.textContent=text;b.onclick=fn;
    if(primary)b.className='primary';actions.append(b)
   }
   const serial=d.serial;
   if(serial!==data.active)button(!d.saved?'添加并使用':d.paused?'恢复连接':serial===data.selected?'立即重试':'切换',()=>send('select',{serial}),true);
-  if(d.usb&&!d.wifi)button('开启无线',()=>{
-   if(confirm('将在 '+serial+' 开启未加密的无线 ADB 端口 5555，USB 调试会短暂重连。确认当前是可信网络并继续？'))send('wifi',{serial})
-  });
+  if(d.usb&&!d.wifi&&d.endpoint&&!d.paused)button(wirelessButton(d),()=>useWireless(d));
   if(d.saved){
+   if(d.hostname)detail.textContent+=' · '+d.hostname;
+   button('修改地址',()=>{
+    editing=serial;$('#editLabel').textContent=d.label+' · '+serial;
+    input.value=d.hostname||d.endpoint||d.address||'';
+    editor.hidden=false;input.focus();input.select()
+   });
+   button('自动检测',()=>send('detect',{serial}));
    button('重命名',()=>{const label=prompt('设置设备名称',d.label);if(label!==null)send('rename',{serial,label})});
    if(!d.paused)button(d.wifi?'断开':'暂停',()=>{
     if(!d.wifi||confirm('断开此头显的电脑 ADB 无线连接并暂停自动重连？其他调试工具也会断开。'))send('pause',{serial})
@@ -88,12 +146,16 @@ function rows(data){
 host.addEventListener('message',e=>{
  const data=e.data;if(data?.kind!=='devices')return;
  running=false;
+ if(acting&&!panel.open&&data.message)notify(data.message);
+ acting=false;wirelessAction.disabled=false;
  panel.querySelectorAll('button').forEach(b=>b.disabled=false);
  if(data.message||$('#info').textContent==='正在处理…')$('#info').textContent=data.message;
+ if(editing&&(!data.rows.some(d=>d.serial===editing&&d.saved)||data.message?.startsWith('已验证并连接')))cancelEdit();
  if(data.unauthorized)$('#info').textContent='请在头显内允许 USB 调试';
  const signature=JSON.stringify([data.selected,data.rows]);
  if(signature!==last){rows(data);last=signature}
  const chosen=data.rows.find(x=>x.serial===data.selected);
+ updateHint(data,chosen);
  manage.textContent=(chosen?chosen.label+' · ':'')+'设备管理  ▾';manage.title='设备管理';
  const transport=chosen?.wifi||chosen?.usb||'';
  if(active!==data.active||transport!==previous){
